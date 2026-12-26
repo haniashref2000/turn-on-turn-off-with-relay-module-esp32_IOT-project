@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مفتاح البيت</title>
+<link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@500;700&family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;background:#182235;color:#eef1f6;font-family:Tajawal,sans-serif;display:flex;flex-direction:column;align-items:center;gap:18px;padding:24px 16px;transition:background .6s}
+body.on{background:#4a3426}
+.status{font-size:14px;opacity:.8}
+.name{font:700 30px "Reem Kufi",sans-serif;background:none;border:0;border-bottom:2px dashed #ffffff44;color:inherit;text-align:center;width:min(320px,100%)}
+.name:focus{outline:0;border-bottom-color:#ffc766}
+svg{width:240px;max-width:100%;overflow:visible}
+.glow,.light{opacity:0;transition:opacity .5s}
+.on .glow,.on .light{opacity:1}
+.shade{fill:#8b8fa0;transition:fill .5s}
+.on .shade{fill:#ffd58a}
+.plate{width:170px;height:220px;border-radius:18px;background:linear-gradient(160deg,#fff,#d6d8dc);box-shadow:0 18px 30px #0008,inset 0 2px 0 #fff;display:grid;place-items:center;position:relative}
+.plate::before,.plate::after{content:"";position:absolute;left:79px;width:12px;height:12px;border-radius:50%;background:linear-gradient(45deg,#aaa 44%,#666 46% 54%,#aaa 56%)}
+.plate::before{top:12px}.plate::after{bottom:12px}
+.well{width:92px;height:146px;padding:6px;border-radius:12px;background:#b9bcc2;box-shadow:inset 0 3px 8px #0006;perspective:300px}
+.rocker{width:100%;height:100%;border:0;border-radius:8px;cursor:pointer;background:linear-gradient(#cfd1d5,#fff 55%,#e9eaec);transform:rotateX(-16deg);transition:transform .12s;box-shadow:0 7px 0 #a4a7ad;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:16px 0;color:#667;font:700 18px Tajawal}
+.on .rocker{transform:rotateX(16deg);background:linear-gradient(#fff,#f4f5f6 45%,#c9cbd0);box-shadow:0 -7px 0 #a4a7ad}
+.rocker i{width:8px;height:8px;border-radius:50%;background:#999}
+.on .rocker i{background:#ff9d1e;box-shadow:0 0 10px #ff9d1e}
+.rocker:disabled{cursor:not-allowed;filter:brightness(.8)}
+.rocker:focus-visible,button:focus-visible{outline:3px solid #ffc766}
+dialog{margin:auto;border:0;border-radius:16px;padding:22px;width:min(360px,92vw);background:#fff;color:#182235}
+dialog input{display:block;width:100%;margin:6px 0 12px;padding:10px;border:1px solid #bbb;border-radius:8px;direction:ltr}
+.btn{padding:10px 18px;border:0;border-radius:8px;background:#ffc766;color:#182235;font:700 15px Tajawal;cursor:pointer}
+.link{background:none;border:0;color:inherit;opacity:.6;text-decoration:underline;cursor:pointer;font-family:inherit}
+</style>
+</head>
+<body>
+<p class="status" id="status" aria-live="polite">جاري الاتصال…</p>
+<input class="name" id="name" value="الأباجورة" maxlength="30" aria-label="اسم المفتاح، اضغط لتغييره">
+
+<svg viewBox="0 0 240 250" role="img" aria-label="أباجورة">
+  <defs>
+    <radialGradient id="g"><stop offset="0" stop-color="#ffd27a" stop-opacity=".75"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe6a8" stop-opacity=".55"/><stop offset="1" stop-color="#ffe6a8" stop-opacity="0"/></linearGradient>
+  </defs>
+  <circle class="glow" cx="120" cy="80" r="150" fill="url(#g)"/>
+  <path class="light" d="M55 115H185L230 230H10Z" fill="url(#b)"/>
+  <rect x="115" y="110" width="10" height="100" fill="#b08d57"/>
+  <ellipse cx="120" cy="185" rx="26" ry="32" fill="#3f7f86"/>
+  <ellipse cx="120" cy="225" rx="50" ry="10" fill="#b08d57"/>
+  <path class="shade" d="M80 25H160L190 118H50Z"/>
+  <path d="M80 25H160M50 118H190" stroke="#b08d57" stroke-width="5" stroke-linecap="round"/>
+</svg>
+
+<div class="plate"><div class="well">
+  <button class="rocker" id="sw" disabled aria-pressed="false"><span>I</span><i></i><span>O</span></button>
+</div></div>
+
+<button class="link" id="settings">إعدادات الاتصال</button>
+
+<dialog id="dlg">
+  <form method="dialog">
+    <label>Username (نفس اللي في كود اللوحة)<input id="user" required minlength="8"></label>
+    <button class="btn">احفظ واتصل</button>
+  </form>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let T;
+let client, on = false, online = false, timer;
+
+let cfg = null;
+try { cfg = JSON.parse(localStorage.getItem('lampCfg')); } catch {}
+
+function render(text){
+  document.body.classList.toggle('on', on);
+  $('sw').setAttribute('aria-pressed', on);
+  $('sw').disabled = !(client && client.connected && online);
+  $('status').textContent = text || (online ? 'الجهاز متصل' : 'الـ ESP32 غير متصل');
+}
+
+function connect(){
+  if (client) client.end(true);
+  online = false;
+  const p = cfg.user + '/lamp/';
+  T = {set:p+'set', state:p+'state', online:p+'online', name:p+'name'};
+  on = false; $('name').value = 'الأباجورة';
+  render('جاري الاتصال…');
+  client = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+  client.on('connect', () => { client.subscribe([T.state, T.online, T.name], {qos:1}); render(); });
+  client.on('message', (topic, data) => {
+    const v = data.toString();
+    if (topic === T.online) online = v === '1';
+    if (topic === T.state) { on = v === 'ON'; clearTimeout(timer); }
+    if (topic === T.name && document.activeElement !== $('name')) $('name').value = v;
+    render();
+  });
+  client.on('close', () => { online = false; render('مفيش اتصال، بنحاول تاني…'); });
+  client.on('error', () => render('فشل الاتصال، راجع الإعدادات'));
+}
+
+$('sw').onclick = () => {
+  client.publish(T.set, on ? 'OFF' : 'ON', {qos:1});
+  navigator.vibrate?.(30);
+  render('جاري التنفيذ…');
+  clearTimeout(timer);
+  timer = setTimeout(() => render('الجهاز لم يرد، جرب تاني'), 5000);
+};
+
+$('name').onchange = () => {
+  const v = $('name').value.trim() || 'الأباجورة';
+  $('name').value = v;
+  if (client?.connected) client.publish(T.name, v, {qos:1, retain:true});
+};
+$('name').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+
+function openSettings(){
+  if (cfg) { $('user').value = cfg.user; }
+  $('dlg').showModal();
+}
+$('settings').onclick = openSettings;
+$('dlg').querySelector('form').onsubmit = () => {
+  cfg = {user:$('user').value.trim()};
+  try { localStorage.setItem('lampCfg', JSON.stringify(cfg)); } catch {}
+  connect();
+};
+
+cfg?.user ? connect() : openSettings();
+</script>
+</body>
+</html>
